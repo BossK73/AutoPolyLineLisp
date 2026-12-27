@@ -1,5 +1,6 @@
-;;; -*- coding: gb18030 -*-
-;;;    Copyright 2025~2026 李靖康
+;;; -*- coding: ascii -*-
+;;; BatchPolyLine v1.0.1
+;;;    Copyright 2025-2026 Li Jingkang. All rights reserved.
 ;;; 
 ;;;    Licensed under the Apache License, Version 2.0 (the "License");
 ;;;    you may not use this file except in compliance with the License.
@@ -13,17 +14,17 @@
 ;;;    See the License for the specific language governing permissions and
 ;;;    limitations under the License.
 
-(princ "\n[提示] 已加载 BatchPolyLine 插件 (版本 1.0.0)\n")
-(princ "Copyright 2025~2026 李靖康 All rights reserved.\n")
-(princ "运行 \"BATPL\" 命令以开始绘制闭合线框\n\n")
+(princ "\n[BatchPolyLine] v1.0.1 loaded.\n")
+(princ "Copyright 2025-2026 Li Jingkang. All rights reserved.\n")
+(princ "Run \"BATPL\" to draw a closed polyline.\n\n")
 
 (vl-load-com)
 
-(setq *batpl-maxerr* 20)     ; 无效行最多逐条显示多少条
-(setq *batpl-maxlen* 60)     ; 回显原始行时最多显示多少个字符
+(setq *batpl-maxerr* 20)     ; max invalid lines printed
+(setq *batpl-maxlen* 60)     ; max raw-line characters printed
 
 (setq *batpl-seps* (strcat "," ";" (chr 9) (chr 13) " " (chr 160)
-                            "，" "；" "　" (chr 65279)))
+                            (chr 65292) (chr 65307) (chr 12288) (chr 65279)))
 
 (setq *batpl-sys*  nil
       *batpl-port* nil
@@ -71,15 +72,15 @@
   (setq toks (batpl-tokens s))
   (cond
     ((= (length toks) 0) (list 'SKIP))
-    ((= (length toks) 1) (list 'BAD "只有 1 个数值"))
+    ((= (length toks) 1) (list 'BAD "expected 2 values, got 1"))
     ((> (length toks) 2)
-     (list 'BAD (strcat "有 " (itoa (length toks)) " 个数值（只支持两列：X Y）")))
+     (list 'BAD (strcat "expected 2 values, got " (itoa (length toks)))))
     (T
      (setq a (batpl-decimal (car toks))
            b (batpl-decimal (cadr toks)))
      (cond
-       ((null a) (list 'BAD (strcat "\"" (car toks) "\" 不是十进制数值")))
-       ((null b) (list 'BAD (strcat "\"" (cadr toks) "\" 不是十进制数值")))
+       ((null a) (list 'BAD (strcat "\"" (car toks) "\" is not a decimal number")))
+       ((null b) (list 'BAD (strcat "\"" (cadr toks) "\" is not a decimal number")))
        (T (list 'OK b a))))))
 
 (defun batpl-parse-lines (lines / n r pts ok bad errs)
@@ -147,8 +148,8 @@
 (defun batpl-abort (msg)
   (batpl-restore)
   (if (and msg (/= msg ""))
-    (princ (strcat "\n[已中断] " msg))
-    (princ "\n[已取消]"))
+    (princ (strcat "\n[ABORTED] " msg))
+    (princ "\n[CANCELLED]"))
   (princ))
 
 (defun batpl-print-errors (errs / itm txt)
@@ -156,39 +157,51 @@
     (setq txt (cadr itm))
     (if (> (strlen txt) *batpl-maxlen*)
       (setq txt (strcat (substr txt 1 *batpl-maxlen*) "...")))
-    (princ (strcat "\n[错误] 第 " (itoa (car itm)) " 行无效: \"" txt "\""
-                   "  (原因: " (caddr itm) ")"))))
+    (princ (strcat "\n[ERROR] Invalid line " (itoa (car itm)) ": \"" txt "\""
+                   " (" (caddr itm) ")"))))
+
+; Load ACAD_ISO05W100 on demand.
+(defun batpl-linetype ()
+  (if (not (tblsearch "LTYPE" "ACAD_ISO05W100"))
+    (command "_.-LINETYPE" "_Load" "ACAD_ISO05W100" "acadiso.lin" ""))
+  (tblsearch "LTYPE" "ACAD_ISO05W100"))
 
 (defun batpl-draw (pts / newent)
-  (batpl-sys-freeze '("OSMODE" "ORTHOMODE" "SNAPMODE" "CMDECHO"))
-  (command "_.undo" "_begin")
-  (setq *batpl-undo* T)
-  (if (entmake (append (list '(0 . "LWPOLYLINE")
-                             '(100 . "AcDbEntity")
-                             '(100 . "AcDbPolyline")
-                             (cons 90 (length pts))
-                             '(70 . 1)
-                             '(210 0.0 0.0 1.0)
-                             '(38 . 0.0))
-                       (mapcar '(lambda (q) (cons 10 q)) pts)))
+  (if (not (batpl-linetype))
     (progn
-      (setq newent (entlast))
-      (command "_.zoom" "_o" newent "")
-      (if *batpl-undo*
-        (progn (command "_.undo" "_end")
-               (setq *batpl-undo* nil)))
-      T)
+      (princ "\n[FAIL] Cannot load linetype ACAD_ISO05W100.")
+      nil)
     (progn
-      (if *batpl-undo*
-        (progn (command "_.undo" "_end")
-               (setq *batpl-undo* nil)))
-      nil)))
+      (batpl-sys-freeze '("OSMODE" "ORTHOMODE" "SNAPMODE" "CMDECHO"))
+      (command "_.undo" "_begin")
+      (setq *batpl-undo* T)
+      (if (entmake (append (list '(0 . "LWPOLYLINE")
+                                 '(100 . "AcDbEntity")
+                                 '(6 . "ACAD_ISO05W100")
+                                 '(100 . "AcDbPolyline")
+                                 (cons 90 (length pts))
+                                 '(70 . 1)
+                                 '(210 0.0 0.0 1.0)
+                                 '(38 . 0.0))
+                           (mapcar '(lambda (q) (cons 10 q)) pts)))
+        (progn
+          (setq newent (entlast))
+          (command "_.zoom" "_o" newent "")
+          (if *batpl-undo*
+            (progn (command "_.undo" "_end")
+                   (setq *batpl-undo* nil)))
+          T)
+        (progn
+          (if *batpl-undo*
+            (progn (command "_.undo" "_end")
+                   (setq *batpl-undo* nil)))
+          nil)))))
 
 (defun batpl-run (file / f res pts ok bad n npts ded ndup result)
   (setq f (open file "r"))
   (if (null f)
     (progn
-      (princ (strcat "\n[失败] 无法打开文件：" file))
+      (princ (strcat "\n[FAIL] Cannot open file: " file))
       nil)
     (progn
       (setq *batpl-port* f)
@@ -199,33 +212,33 @@
       (setq pts (car res) ok (cadr res) bad (caddr res) n (cadddr res))
       (batpl-print-errors (nth 4 res))
       (if (> bad *batpl-maxerr*)
-        (princ (strcat "\n[提示] 另有 " (itoa (- bad *batpl-maxerr*))
-                       " 处无效行未逐条显示。")))
+        (princ (strcat "\n[INFO] " (itoa (- bad *batpl-maxerr*))
+                       " more invalid lines not shown.")))
       (setq ded (batpl-dedupe pts)
             pts (car ded)
             ndup (cadr ded))
       (if (> ndup 0)
-        (princ (strcat "\n[提示] 已合并重合的重复坐标 " (itoa ndup)
-                       " 个：有效坐标 " (itoa ok) " → " (itoa (length pts)) " 个。")))
+        (princ (strcat "\n[INFO] Merged " (itoa ndup) " duplicate vertices; valid coordinates: "
+                       (itoa ok) " -> " (itoa (length pts)) ".")))
       (setq npts (length pts))
       (setq result
         (cond
           ((< npts 3)
-           (princ (strcat "\n[提示] 有效坐标只有 " (itoa npts)
-                          " 个，闭合线框至少需要 3 个，未绘制。"
-                          "\n        有效 " (itoa ok) " 行，无效 " (itoa bad)
-                          " 行，共 " (itoa n) " 行。"))
+           (princ (strcat "\n[INFO] Only " (itoa npts)
+                          " valid points; at least 3 are required for a closed polyline. Not drawn."
+                          "\n       Valid lines: " (itoa ok) "; invalid lines: " (itoa bad)
+                          "; total lines: " (itoa n) "."))
            (if (and (= ok 0) (> bad 0))
-             (princ "\n[提示] 所有行都没解析出来：请检查文件编码（UTF-8）与分隔符（逗号/空格/Tab/分号）。"))
+             (princ "\n[INFO] No lines could be parsed. Check the file encoding and delimiters: comma, space, Tab, semicolon."))
            nil)
           ((batpl-draw pts)
-           (princ (strcat "\n[完成] 已绘制闭合线框：顶点 " (itoa npts)
-                          " 个。有效 " (itoa ok) " 行，无效 " (itoa bad)
-                          " 行，共 " (itoa n) " 行。"))
+           (princ (strcat "\n[OK] Closed polyline drawn: " (itoa npts)
+                          " vertices. Valid lines: " (itoa ok) "; invalid lines: " (itoa bad)
+                          "; total lines: " (itoa n) "."))
            T)
           (T
-           (princ (strcat "\n[失败] entmake 创建多段线失败（当前图层 = " (getvar "CLAYER")
-                          "），图纸未改动。"))
+           (princ (strcat "\n[FAIL] Polyline creation failed (layer = " (getvar "CLAYER")
+                          "); drawing not modified."))
            nil)))
       (batpl-restore)
       result)))
@@ -238,12 +251,12 @@
 
 (defun c:BATPL (/ *error* file)
   (setq *error* batpl-abort)
-  (princ "\n[BatchPolyLine] 坐标文件：每行一个点，两列十进制数值")
-  (princ "\n                第一列 = X（对应 CAD 的 Y），第二列 = Y（对应 CAD 的 X）")
-  (princ "\n                分隔符：逗号 / 空格 / Tab / 分号，全角亦可；空行自动跳过\n")
-  (setq file (batpl-getfiled "选择坐标文件（X Y）" "" "txt" 0))
+  (princ "\n[BatchPolyLine] Coordinate file: one point per line, two decimal values")
+  (princ "\n                Column 1 = north (CAD Y); column 2 = east (CAD X)")
+  (princ "\n                Delimiters: comma, semicolon, space, or Tab (full-width forms accepted). Blank lines are skipped.\n")
+  (setq file (batpl-getfiled "Select coordinate file (north east)" "" "txt" 0))
   (if (null file)
-    (princ "\n[取消] 未选择文件，命令未执行。")
+    (princ "\n[CANCELLED] No file selected; command not executed.")
     (batpl-run file))
   (batpl-restore)
   (princ))
